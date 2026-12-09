@@ -180,7 +180,10 @@ function spawnOrange() {
 }
 
 function spawnComfy() {
-  const child = spawn(comfyPython, ['main.py', '--listen', '127.0.0.1', '--port', '8188'], {
+  const args = ['main.py', '--listen', '127.0.0.1', '--port', '8188']
+  // AIMDO supports Windows and Linux. ComfyUI detects MPS separately.
+  if (process.platform === 'darwin') args.push('--disable-dynamic-vram')
+  const child = spawn(comfyPython, args, {
     cwd: comfyDir,
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
