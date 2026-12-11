@@ -46,31 +46,18 @@ Full child-process logs are saved under `runtime/logs/`. Set `ORANGE_VERBOSE_LOG
 
 ## LAN sharing and custom ports
 
-Orange respects Pinokio's local-sharing setting directly.
+Orange defaults to **Open LAN** on port `7070`. Complete first-run setup on the host, then open Orange from a trusted private network using the host's LAN address. In **Admin → General Settings → System**, choose an access mode and port, save, then stop and start Orange in Pinokio to apply the change. Choose **Local** for access from the host only.
+
+Before saving listener settings in Orange, you can set an initial mode and port in Pinokio's **Configure** menu:
 
 ```text
-PINOKIO_SHARE_LOCAL=true
-```
-
-With no other network settings, that changes Orange from loopback-only to listening on all IPv4 interfaces (`0.0.0.0`) while keeping port `7070`.
-
-You can override either value yourself:
-
-```text
-ORANGE_HOST=0.0.0.0
+ORANGE_ACCESS_MODE=local
 ORANGE_PORT=9090
 ```
 
-`ORANGE_HOST` can be a specific hostname or IP address if you do not want to listen on every interface. `ORANGE_PORT` accepts any free TCP port from `1` through `65535`.
+`ORANGE_HOST` can override the bind address when you need to listen on a specific interface. `ORANGE_PORT` accepts any free TCP port from `1` through `65535`.
 
-The defaults are:
-
-```text
-ORANGE_HOST=127.0.0.1
-ORANGE_PORT=7070
-```
-
-`PINOKIO_SHARE_LOCAL_PORT` is separate. It controls the port used by Pinokio's own LAN proxy, not Orange's Uvicorn server. You can leave it blank for an automatically selected proxy port or set it to any other free port. Do not set it to the same port as `ORANGE_PORT`.
+`PINOKIO_SHARE_LOCAL` controls Pinokio's own LAN proxy. If you use that proxy, leave `PINOKIO_SHARE_LOCAL_PORT` blank for an automatically selected port or choose a free port different from Orange's port.
 
 Sharing Orange on the LAN makes the Orange web interface reachable by other devices on that network, subject to the host firewall and network policy.
 

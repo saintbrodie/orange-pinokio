@@ -172,7 +172,11 @@ function spawnOrange() {
   if (!verbose) args.push('--no-access-log', '--log-level', 'warning')
   const child = spawn(orangePython, args, {
     cwd: appDir,
-    env,
+    env: {
+      ...env,
+      ORANGE_RUNNING_ACCESS_MODE: network.accessMode,
+      ORANGE_RUNNING_LAN_HTTP: network.allowLanHttp ? '1' : '0',
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   attachOutput(child, 'Orange', orangeLog)

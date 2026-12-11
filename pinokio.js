@@ -1,4 +1,16 @@
+const fs = require('fs')
+const path = require('path')
 const { resolveNetworkConfig } = require('./scripts/network-config')
+
+function getOrangeOpenUrl() {
+  try {
+    const url = fs.readFileSync(path.join(__dirname, 'runtime', 'orange-ready'), 'utf8').trim()
+    if (url.startsWith('http://')) return url
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+  }
+  return resolveNetworkConfig(process.env).localUrl
+}
 
 module.exports = {
   version: "3.5",
@@ -6,8 +18,6 @@ module.exports = {
   description: "A simple frontend for sharing ComfyUI workflows without teaching ComfyUI.",
   icon: "icon.svg",
   menu: async (kernel, info) => {
-    const network = resolveNetworkConfig(process.env)
-    const orangeOpenUrl = network.localUrl
     const orangeLocalEnv = info.exists("app/env")
     const orangeRootEnv = info.exists("env")
     const installed = info.exists("app") && (orangeLocalEnv || orangeRootEnv)
@@ -87,7 +97,7 @@ module.exports = {
         default: orangeReady,
         icon: "fa-solid fa-rocket",
         text: "Open Orange",
-        href: orangeOpenUrl,
+        href: orangeReady ? getOrangeOpenUrl() : resolveNetworkConfig(process.env).localUrl,
       }, {
         default: !orangeReady,
         icon: "fa-solid fa-terminal",

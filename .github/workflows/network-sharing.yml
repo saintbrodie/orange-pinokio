@@ -21,32 +21,51 @@ jobs:
       - name: Verify network configuration behavior
         run: |
           node <<'NODE'
+          const assert = require('node:assert/strict')
+          const fs = require('node:fs')
+          const os = require('node:os')
+          const path = require('node:path')
           const { resolveNetworkConfig } = require('./scripts/network-config')
 
-          const local = resolveNetworkConfig({})
-          if (local.bindHost !== '127.0.0.1' || local.port !== 7070 || local.localUrl !== 'http://127.0.0.1:7070') {
-            throw new Error(`Unexpected local defaults: ${JSON.stringify(local)}`)
-          }
+          const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'orange-network-'))
+          const settingsPath = path.join(folder, 'listener.json')
+          const resolve = (env) => resolveNetworkConfig(env, settingsPath)
 
-          const shared = resolveNetworkConfig({ PINOKIO_SHARE_LOCAL: 'true' })
-          if (shared.bindHost !== '0.0.0.0' || shared.port !== 7070 || shared.localUrl !== 'http://127.0.0.1:7070') {
-            throw new Error(`PINOKIO_SHARE_LOCAL must enable all-interface binding: ${JSON.stringify(shared)}`)
-          }
+          const shared = resolve({ PINOKIO_SHARE_LOCAL: 'false' })
+          assert.equal(shared.accessMode, 'open-lan')
+          assert.equal(shared.bindHost, '0.0.0.0')
+          assert.equal(shared.port, 7070)
+          assert.equal(shared.localUrl, 'http://127.0.0.1:7070')
+          assert.equal(shared.allowLanHttp, false)
 
-          const custom = resolveNetworkConfig({
-            PINOKIO_SHARE_LOCAL: 'true',
+          const local = resolve({ ORANGE_ACCESS_MODE: 'local', PINOKIO_SHARE_LOCAL: 'true' })
+          assert.equal(local.accessMode, 'local')
+          assert.equal(local.bindHost, '127.0.0.1')
+
+          const custom = resolve({
             ORANGE_HOST: '192.168.1.25',
             ORANGE_PORT: '9090',
           })
-          if (custom.bindHost !== '192.168.1.25' || custom.port !== 9090 || custom.localUrl !== 'http://192.168.1.25:9090') {
-            throw new Error(`Explicit host/port must win: ${JSON.stringify(custom)}`)
-          }
+          assert.equal(custom.bindHost, '192.168.1.25')
+          assert.equal(custom.port, 9090)
+          assert.equal(custom.localUrl, 'http://192.168.1.25:9090')
 
           for (const invalid of ['0', '65536', 'abc', '70.70']) {
-            let failed = false
-            try { resolveNetworkConfig({ ORANGE_PORT: invalid }) } catch (_) { failed = true }
-            if (!failed) throw new Error(`Invalid ORANGE_PORT must fail: ${invalid}`)
+            assert.throws(() => resolve({ ORANGE_PORT: invalid }), /ORANGE_PORT/)
           }
+
+          fs.writeFileSync(settingsPath, JSON.stringify({ mode: 'local', port: 9091 }))
+          const saved = resolve({ ORANGE_ACCESS_MODE: 'open-lan', ORANGE_PORT: '9090' })
+          assert.equal(saved.accessMode, 'local')
+          assert.equal(saved.bindHost, '127.0.0.1')
+          assert.equal(saved.port, 9091)
+
+          fs.writeFileSync(settingsPath, JSON.stringify({ mode: 'team', port: 9091, allow_lan_http: true }))
+          const team = resolve({})
+          assert.equal(team.accessMode, 'team')
+          assert.equal(team.bindHost, '0.0.0.0')
+          assert.equal(team.allowLanHttp, true)
+          fs.rmSync(folder, { recursive: true })
           NODE
 
       - name: Verify runtime uses configured host and port
@@ -57,15 +76,18 @@ jobs:
           if (!runtime.includes("resolveNetworkConfig(process.env)")) throw new Error('Runtime must resolve Orange network settings')
           if (!runtime.includes("'--host', orangeHost")) throw new Error('Runtime must pass configured host to Uvicorn')
           if (!runtime.includes("'--port', String(orangePort)")) throw new Error('Runtime must pass configured port to Uvicorn')
+          if (!runtime.includes('ORANGE_RUNNING_ACCESS_MODE: network.accessMode')) throw new Error('Runtime must pass the resolved access mode to Orange')
           if (runtime.includes("'--host', '127.0.0.1', '--port', '7070'")) throw new Error('Runtime must not hard-code loopback Orange binding')
           NODE
 
-      - name: Verify Pinokio Open Orange follows custom port
+      - name: Verify Pinokio Open Orange uses the running listener
         env:
           PINOKIO_SHARE_LOCAL: "true"
           ORANGE_PORT: "9090"
         run: |
           node <<'NODE'
+          const assert = require('node:assert/strict')
+          const fs = require('node:fs')
           const launcher = require('./pinokio.js')
           const paths = new Set(['app', 'app/env', 'runtime/orange-ready'])
           const info = {
@@ -73,10 +95,19 @@ jobs:
             running: (path) => path === 'start.js',
             local: () => null,
           }
-          launcher.menu({}, info).then((items) => {
+          async function checkOpenUrl(expected) {
+            const items = await launcher.menu({}, info)
             const open = items.find((item) => item.text === 'Open Orange')
-            if (!open || open.href !== 'http://127.0.0.1:9090') {
-              throw new Error(`Open Orange did not follow ORANGE_PORT: ${open && open.href}`)
-            }
+            assert.equal(open?.href, expected)
+          }
+          async function main() {
+            await checkOpenUrl('http://127.0.0.1:9090')
+            fs.mkdirSync('runtime', { recursive: true })
+            fs.writeFileSync('runtime/orange-ready', 'http://127.0.0.1:7070\n')
+            await checkOpenUrl('http://127.0.0.1:7070')
+          }
+          main().catch((error) => {
+            console.error(error)
+            process.exitCode = 1
           })
           NODE
